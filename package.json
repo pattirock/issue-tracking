@@ -1,0 +1,16 @@
+{
+  "name": "issue-tracking",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CLI to keep any Jira project (and Confluence pages) up to date from the terminal, without the Atlassian MCP.",
+  "type": "module",
+  "bin": {
+    "issue-tracking": "./cli.mjs"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
