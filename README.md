@@ -55,6 +55,28 @@ Confluence v2) con un API token guardado en el Llavero de macOS.
 Para renovar el token: `security delete-generic-password -s issue-tracking -a TU_CORREO` y repite
 el paso 2. Para comprobar sitio, cuenta y token: `issue-tracking whoami`.
 
+## Como plugin de Claude
+
+El repositorio es también un plugin y un marketplace de Claude Code: Claude usa este CLI (con la
+skill `issue-tracking`) en lugar del MCP de Atlassian cuando le pides listar, crear, comentar,
+mover o cerrar tareas, o editar páginas de Confluence.
+
+```text
+/plugin marketplace add pattirock/issue-tracking
+/plugin install issue-tracking@issue-tracking
+```
+
+Necesita la misma configuración de arriba (token en el Llavero y `config.json`), así que solo
+funciona en la máquina que los tiene: Claude Code en el terminal o una sesión local de la app de
+escritorio, no una sesión en la nube. El plugin ejecuta el `cli.mjs` del propio repositorio: no hay
+copia que mantener, y `/plugin marketplace update` trae los cambios. Si lo cambias, sube la
+`version` de `.claude-plugin/plugin.json` y de `.claude-plugin/marketplace.json` para que los
+equipos que lo tienen instalado lo actualicen.
+
+Para cargarlo solo en un proyecto, actívalo en el `.claude/settings.json` de ese repositorio
+(`enabledPlugins`). Las convenciones del proyecto (prefijo de las claves, dónde van las notas)
+van en su `CLAUDE.md`.
+
 ## Uso
 
 | Comando                                     | Qué hace                                                            |

@@ -1,0 +1,17 @@
+{
+  "name": "issue-tracking",
+  "owner": {
+    "name": "Patricia Mateos"
+  },
+  "metadata": {
+    "description": "issue-tracking: Jira and Confluence from Claude, through a CLI with the API token in the macOS Keychain."
+  },
+  "plugins": [
+    {
+      "name": "issue-tracking",
+      "source": "./",
+      "description": "View and edit Jira issues and Confluence pages through the issue-tracking CLI instead of the Atlassian MCP.",
+      "version": "0.2.0"
+    }
+  ]
+}
