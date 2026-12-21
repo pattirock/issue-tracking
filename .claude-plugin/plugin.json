@@ -1,0 +1,15 @@
+{
+  "name": "issue-tracking",
+  "version": "0.2.0",
+  "description": "View and edit Jira issues and Confluence pages through the issue-tracking CLI (Atlassian REST API, token in the macOS Keychain) instead of the Atlassian MCP.",
+  "author": {
+    "name": "Patricia Mateos"
+  },
+  "repository": "https://github.com/pattirock/issue-tracking",
+  "keywords": [
+    "jira",
+    "confluence",
+    "atlassian",
+    "cli"
+  ]
+}
