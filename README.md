@@ -63,15 +63,18 @@ mover o cerrar tareas, o editar páginas de Confluence.
 
 ```text
 /plugin marketplace add pattirock/issue-tracking
-/plugin install issue-tracking@issue-tracking
+/plugin install issue-tracking@pattirock
 ```
 
 Necesita la misma configuración de arriba (token en el Llavero y `config.json`), así que solo
 funciona en la máquina que los tiene: Claude Code en el terminal o una sesión local de la app de
 escritorio, no una sesión en la nube. El plugin ejecuta el `cli.mjs` del propio repositorio: no hay
 copia que mantener, y `/plugin marketplace update` trae los cambios. Si lo cambias, sube la
-`version` de `.claude-plugin/plugin.json` y de `.claude-plugin/marketplace.json` para que los
+`version` de `.claude-plugin/plugin.json` y de su entrada en `.claude-plugin/marketplace.json` para que los
 equipos que lo tienen instalado lo actualicen.
+
+El marketplace `pattirock` incluye un segundo plugin, [`model-agents`](plugins/model-agents):
+cuatro subagentes con el modelo fijado según el tipo de trabajo (`/plugin install model-agents@pattirock`).
 
 Para cargarlo solo en un proyecto, actívalo en el `.claude/settings.json` de ese repositorio
 (`enabledPlugins`). Las convenciones del proyecto (prefijo de las claves, dónde van las notas)

@@ -1,10 +1,10 @@
 {
-  "name": "issue-tracking",
+  "name": "pattirock",
   "owner": {
     "name": "Patricia Mateos"
   },
   "metadata": {
-    "description": "issue-tracking: Jira and Confluence from Claude, through a CLI with the API token in the macOS Keychain."
+    "description": "Claude plugins by Patricia Mateos: issue-tracking (Jira and Confluence from the terminal) and model-agents (subagents with a fixed model per kind of work)."
   },
   "plugins": [
     {
@@ -12,6 +12,12 @@
       "source": "./",
       "description": "View and edit Jira issues and Confluence pages through the issue-tracking CLI instead of the Atlassian MCP.",
       "version": "0.2.0"
+    },
+    {
+      "name": "model-agents",
+      "source": "./plugins/model-agents",
+      "description": "Subagents that pin the model to the kind of work: explorer (haiku), implementer and reviewer (sonnet), architect (opus).",
+      "version": "0.1.0"
     }
   ]
 }
