@@ -64,16 +64,24 @@ el paso 2. Para comprobar sitio, cuenta y token: `issue-tracking whoami`.
 | `issue-tracking show ABC-12`                | Estado y checklist numerada                                         |
 | `issue-tracking create "Resumen" [fichero]` | Crea una tarea (`--type`, `--parent ABC-8`, `--project`); la descripción en Markdown es opcional |
 | `issue-tracking check ABC-12 1 3`           | Marca las casillas 1 y 3 (`all` para todas, `--undo` para desmarcar) |
-| `issue-tracking comment ABC-12 [fichero]`   | Añade un comentario en Markdown                                     |
+| `issue-tracking comment ABC-12 [fichero o "texto"]` | Añade un comentario en Markdown                                     |
 | `issue-tracking result ABC-12 [fichero]`    | Crea o sustituye la sección de resultado de la descripción          |
 | `issue-tracking move ABC-12 "In Progress"`  | Cambia el estado (por el nombre del estado destino o de la transición) |
 | `issue-tracking close ABC-12 [fichero]`     | Marca todas las casillas, escribe el resultado y pasa a `doneStatus` |
 | `issue-tracking page-find [texto] [--space CLAVE]` | Busca páginas por título o contenido, las más recientes primero (`--cql`, `--limit N`, 25 por defecto) |
-| `issue-tracking page-show ID`               | Muestra la página en Markdown (`--body`: solo el texto; `--raw`: el XHTML de Confluence) |
+| `issue-tracking page-show ID`               | Muestra la página en Markdown (`--body`: solo el texto; `--raw`: el XHTML de Confluence; `--outline`: solo los títulos; `--section "T"`: una sección) |
+| `issue-tracking page-section ID "Título" [fichero]` | Sustituye el contenido de una sección (`--append` / `--prepend` para añadir al final o al principio, `--delete` para quitarla) |
+| `issue-tracking page-section ID "Nuevo" [fichero] --create [--after "T"]` | Añade una sección nueva (al final, o tras la sección `T` al mismo nivel) |
+| `issue-tracking page-replace ID "viejo" "nuevo"` | Cambia un trozo de texto (`--all` si aparece varias veces, `--section "T"` para limitarlo a una sección) |
 | `issue-tracking page-create --title "T" [--space CLAVE] [--parent ID] [fichero]` | Crea una página de Confluence a partir de Markdown |
 | `issue-tracking page-edit ID [fichero] [--title "T"]` | Sustituye el contenido de la página (y/o le cambia el título) |
 | `issue-tracking page-append ID [fichero]`   | Añade Markdown al final de una página de Confluence                 |
 | `issue-tracking page-delete ID --yes`       | Mueve la página a la papelera del espacio (se puede restaurar)      |
+
+- Donde se acepta `[fichero]` vale también el texto entre comillas
+  (`issue-tracking comment 12 "PR #20 fusionado"`), o stdin con `<<'EOF' … EOF` para Markdown
+  largo. Si el argumento parece un nombre de fichero (`.md`, `.txt`, una ruta) y no existe, es un
+  error: así una errata no acaba publicada como comentario.
 
 - Con `defaultProject`, basta el número: `issue-tracking show 12`. Para otro proyecto puntual,
   usa la clave completa o `--project XYZ`.
@@ -104,6 +112,25 @@ el paso 2. Para comprobar sitio, cuenta y token: `issue-tracking whoami`.
   páginas, diseño en columnas, celdas combinadas o con listas dentro, anchos y colores de tabla):
   eso se perdería al escribir el texto de vuelta. Si no avisa, la página sobrevive intacta. Con `--body` el aviso sale por la salida de error y el fichero queda
   limpio.
+- Para cambiar solo una parte de una página usa `page-section` o `page-replace`: tocan únicamente
+  esa sección o ese texto y el resto de la página queda exactamente igual (macros, columnas,
+  menciones…), aunque `page-show` avise de que algo no tiene equivalente en Markdown.
+
+  ```bash
+  issue-tracking page-show 123456 --outline                  # ver los títulos
+  issue-tracking page-section 123456 "Database" --dry-run <<'EOF'
+  - Host: db2
+  EOF
+  issue-tracking page-replace 123456 "db1" "db2" --section "Setup > Database"
+  ```
+
+  - Una sección va de su título al siguiente título del mismo nivel o superior, así que incluye
+    sus subsecciones. Si un título aparece dos veces, usa la ruta: `"Setup > Database"`.
+  - `page-replace` solo cambia texto visible, nunca etiquetas, atributos, bloques de código ni la
+    configuración de las macros. El texto debe estar dentro de un mismo tramo: en
+    `Paso **uno**` no puedes cambiar `Paso uno` de una vez, pero sí `Paso` o `uno`.
+  - Con varias coincidencias no cambia nada y las lista con su contexto: añade `--all`,
+    `--section` o un texto más largo.
 - `page-find` sin texto lista las páginas de `--space` (o de `defaultSpace`); con texto busca en
   todo el sitio salvo que pases `--space`.
 - `create` comprueba antes el tipo de tarea; si no existe en el proyecto, lista los disponibles.

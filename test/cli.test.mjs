@@ -452,6 +452,76 @@ test("page-show --body is clean Markdown on stdout (warning on stderr); --raw is
   assert.equal((await woi(["page-show", "42", "--raw", "--body"])).code, 1);
 });
 
+const sectioned =
+  '<p>Intro</p><h2>Setup</h2><p>Host: db1</p><ac:structured-macro ac:name="toc"/><h2>Deploy</h2><p>Paso <strong>uno</strong> db1</p>';
+
+test("page-show --outline and --section", async () => {
+  page.body.storage.value = sectioned;
+  const outlined = await woi(["page-show", "42", "--outline"]);
+  assert.equal(outlined.stdout, "Setup\nDeploy\n");
+  const one = await woi(["page-show", "42", "--section", "deploy", "--body"]);
+  assert.equal(one.stdout, "## Deploy\n\nPaso **uno** db1\n");
+  assert.equal((await woi(["page-show", "42", "--outline", "--section", "x"])).code, 1);
+});
+
+test("page-section replaces one section and leaves the rest of the page as it was", async () => {
+  page.body.storage.value = sectioned;
+  const { code, stdout } = await woi(["page-section", "42", "Setup"], "Host: **db2**");
+  assert.equal(code, 0, stdout);
+  const [put] = jiraWrites();
+  assert.equal(put.body.body.value, '<p>Intro</p><h2>Setup</h2><p>Host: <strong>db2</strong></p><h2>Deploy</h2><p>Paso <strong>uno</strong> db1</p>');
+  assert.equal(put.body.version.message, "issue-tracking: section “Setup” replaced");
+  assert.match(stdout, /✓ Page 42: section “Setup” replaced · version 4/);
+});
+
+test("page-section --append, --prepend, --delete and --create", async () => {
+  const run = async (args, input) => {
+    freshState();
+    page.body.storage.value = sectioned;
+    const result = await woi(["page-section", "42", ...args], input);
+    assert.equal(result.code, 0, result.stderr);
+    return jiraWrites()[0].body.body.value;
+  };
+  assert.ok((await run(["Setup", "--append"], "más")).includes('<ac:structured-macro ac:name="toc"/><p>más</p><h2>Deploy</h2>'));
+  assert.ok((await run(["Deploy", "--prepend"], "antes")).includes("<h2>Deploy</h2><p>antes</p><p>Paso"));
+  assert.equal(await run(["Setup", "--delete"]), "<p>Intro</p><h2>Deploy</h2><p>Paso <strong>uno</strong> db1</p>");
+  assert.ok((await run(["Rollback", "--create", "--after", "Setup"], "volver")).includes('ac:name="toc"/><h2>Rollback</h2><p>volver</p><h2>Deploy</h2>'));
+  assert.ok((await run(["Notas", "--create"], "fin")).endsWith("db1</p><h2>Notas</h2><p>fin</p>"));
+});
+
+test("page-section refuses what would surprise: empty text, duplicate new heading, mixed modes", async () => {
+  page.body.storage.value = sectioned;
+  assert.match((await woi(["page-section", "42", "Setup"], " \n")).stderr, /empty\. To remove the section use --delete/);
+  assert.match((await woi(["page-section", "42", "setup", "--create"], "x")).stderr, /already has a heading "setup"/);
+  assert.match((await woi(["page-section", "42", "Setup", "--append", "--delete"])).stderr, /only one of --append, --delete/);
+  assert.match((await woi(["page-section", "42", "Setup", "--after", "Deploy"], "x")).stderr, /--after is only for --create/);
+  assert.match((await woi(["page-section", "42", "Nada"], "x")).stderr, /No heading "Nada".*\nSetup\nDeploy/);
+  assert.deepEqual(jiraWrites(), []);
+});
+
+test("page-section --dry-run shows the section before and after", async () => {
+  page.body.storage.value = sectioned;
+  const { stdout } = await woi(["page-section", "42", "Deploy", "--dry-run"], "Paso dos");
+  assert.match(stdout, /\[dry-run\] section now:\n## Deploy\n\nPaso \*\*uno\*\* db1\n\[dry-run\] section after the change:\n## Deploy\n\nPaso dos/);
+  assert.deepEqual(jiraWrites(), []);
+});
+
+test("page-replace changes one piece of text; ambiguous or split text is explained", async () => {
+  page.body.storage.value = sectioned;
+  const twice = await woi(["page-replace", "42", "db1", "db2"]);
+  assert.equal(twice.code, 1);
+  assert.match(twice.stderr, /“db1” appears 2 times:\n  …Host: \[db1\]…\n  …Paso uno \[db1\]…\nUse --all/);
+  const inSection = await woi(["page-replace", "42", "db1", "db2", "--section", "Deploy"]);
+  assert.equal(inSection.code, 0, inSection.stderr);
+  assert.equal(jiraWrites()[0].body.body.value, sectioned.replace("</strong> db1", "</strong> db2"));
+  assert.match(inSection.stdout, /1 replacement\(s\) in section “Deploy”/);
+
+  const split = await woi(["page-replace", "42", "Paso uno", "x"]);
+  assert.match(split.stderr, /not found\.\n  It is there, but split by formatting/);
+  assert.match((await woi(["page-replace", "42", "nada", "x"])).stderr, /“nada” not found\.$/m);
+  assert.equal((await woi(["page-replace", "42", "a", "b", "c"])).code, 1);
+});
+
 test("a misspelt or foreign option is refused before anything is sent", async () => {
   for (const args of [
     ["comment", "10", "--dryrun"], // typo of --dry-run: must not post for real
@@ -629,4 +699,18 @@ test("whoami shows the site, the token source (never the token) and the Jira acc
   assert.match(stdout, /Token: +ATLASSIAN_API_TOKEN \(12 characters\)/);
   assert.match(stdout, /Jira: +Me \(me@example\.com\)/);
   assert.doesNotMatch(stdout, /secret-token/);
+});
+
+test("comment takes short text as the argument", async () => {
+  const { code } = await woi(["comment", "10", "PR #20 ampliado: sincronización Figma → repo."]);
+  assert.equal(code, 0);
+  const [post] = jiraWrites();
+  assert.equal(post.body.body.content[0].content[0].text, "PR #20 ampliado: sincronización Figma → repo.");
+});
+
+test("a missing file name is an error, not a comment", async () => {
+  const { code, stderr } = await woi(["comment", "10", "notes.md"]);
+  assert.equal(code, 1);
+  assert.match(stderr, /File not found: notes\.md/);
+  assert.equal(jiraWrites().length, 0);
 });

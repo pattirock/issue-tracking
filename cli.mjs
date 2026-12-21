@@ -2,11 +2,12 @@
 // issue-tracking: keep any Jira project (and Confluence pages) up to date from the terminal.
 // Run `issue-tracking help` for usage.
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 import { configPath, createClient } from "./lib/atlassian.mjs";
 import { formatIssue, formatIssueList, setResult, setTasks, taskItems } from "./lib/issue.mjs";
 import { toAdf, toAdfContent, toStorage } from "./lib/markdown.mjs";
+import { editSection, findSection, formatOutline, outline, replaceText } from "./lib/sections.mjs";
 import { fromStorage } from "./lib/storage.mjs";
 
 const usage = `issue-tracking · Jira and Confluence from the terminal
@@ -19,14 +20,20 @@ const usage = `issue-tracking · Jira and Confluence from the terminal
   issue-tracking create "SUMMARY" [FILE] [--type T] [--parent KEY] [--project P]
                                                 create an issue (description: Markdown, optional)
   issue-tracking check KEY N [N…] | all         tick checklist items (--undo to untick)
-  issue-tracking comment KEY [FILE]             add a comment (Markdown from FILE or stdin)
+  issue-tracking comment KEY [FILE|"TEXT"]      add a comment (Markdown from FILE, TEXT or stdin)
   issue-tracking result KEY [FILE]              set the result section of the description
   issue-tracking move KEY "STATUS"              transition to a status, e.g. "In Progress"
   issue-tracking close KEY [FILE]               tick all + set result + move to the done status
   issue-tracking page-find [TEXT] [--space KEY] [--cql "Q"] [--limit N]
                                                 find pages by title or text (newest first)
-  issue-tracking page-show PAGE_ID [--body | --raw]
-                                                read a page as Markdown (--body: text only)
+  issue-tracking page-show PAGE_ID [--body | --raw | --outline] [--section "H"]
+                                                read a page (or one section) as Markdown
+  issue-tracking page-section PAGE_ID "HEADING" [FILE] [--append | --prepend | --delete]
+                                                replace (or add to, or delete) one section only
+  issue-tracking page-section PAGE_ID "NEW HEADING" [FILE] --create [--after "H"]
+                                                add a new section
+  issue-tracking page-replace PAGE_ID "OLD" "NEW" [--all] [--section "H"]
+                                                replace a piece of text, leaving the rest as is
   issue-tracking page-create --title "T" [--space KEY] [--parent PAGE_ID] [FILE]
                                                 create a Confluence page from Markdown
   issue-tracking page-edit PAGE_ID [FILE] [--title "T"]
@@ -37,13 +44,17 @@ const usage = `issue-tracking · Jira and Confluence from the terminal
   KEY is a full key (ABC-12), or just the number when defaultProject is set in
   ${configPath}  (or with --project ABC).
   PAGE_ID is the number in the page URL (…/pages/123456/…), or the URL itself.
+  HEADING is a heading's text, or "Parent > Heading" when it appears twice (see --outline).
   --space defaults to defaultSpace in the config, or to the parent page's space.
-  Text from stdin:  issue-tracking comment ABC-12 <<'EOF' … EOF
+  FILE can also be the text itself:  issue-tracking comment ABC-12 "PR #20 merged"
+  Longer Markdown from stdin:        issue-tracking comment ABC-12 <<'EOF' … EOF
   --dry-run prints what would be sent without changing anything.`;
 
 // ------------------------------------------------------------------ arguments
 
-const valueFlags = new Set(["--project", "--status", "--space", "--title", "--parent", "--jql", "--limit", "--type", "--cql"]);
+const valueFlags = new Set([
+  "--project", "--status", "--space", "--title", "--parent", "--jql", "--limit", "--type", "--cql", "--section", "--after",
+]);
 
 // Options each command accepts, besides --dry-run and --help. Anything else is an error, so
 // that a typo such as --dryrun or --udno never turns into a real write.
@@ -53,7 +64,9 @@ const commandFlags = {
   show: ["--project"],
   create: ["--project", "--type", "--parent"],
   "page-find": ["--space", "--cql", "--limit"],
-  "page-show": ["--body", "--raw"],
+  "page-show": ["--body", "--raw", "--outline", "--section"],
+  "page-section": ["--append", "--prepend", "--delete", "--create", "--after"],
+  "page-replace": ["--all", "--section"],
   check: ["--project", "--undo"],
   comment: ["--project"],
   result: ["--project"],
@@ -114,11 +127,17 @@ const [command, target, ...rest] = positional;
 const dryRun = flags.has("--dry-run");
 
 /**
- * Markdown from FILE, or from stdin when it is piped. With `optional`, no input gives "" instead
- * of an error (create and close work without a text).
+ * Markdown from FILE, from the argument itself as text (when it is not an existing file), or from
+ * stdin when it is piped. An argument that looks like a file name (.md, .txt, a path) but does not
+ * exist is an error, so a typo in a file name is not posted as text. With `optional`, no input
+ * gives "" instead of an error (create and close work without a text).
  */
 function readMarkdown(file, { optional = false } = {}) {
-  if (file && file !== "-") return readFileSync(file, "utf8");
+  if (file && file !== "-") {
+    if (existsSync(file)) return readFileSync(file, "utf8");
+    if (/^\.{0,2}\/|^~\/|\.(md|markdown|txt)$/i.test(file)) throw new Error(`File not found: ${file}`);
+    return file;
+  }
   const none = () => {
     if (optional) return "";
     throw new Error("Pass a file or pipe Markdown through stdin.");
@@ -354,9 +373,16 @@ async function main() {
     }
 
     case "page-show": {
-      if (flags.has("--body") && flags.has("--raw")) throw new Error("Use --body or --raw, not both.");
+      const views = ["--body", "--raw", "--outline"].filter((name) => flags.has(name));
+      if (views.length > 1) throw new Error(`Use only one of ${views.join(", ")}.`);
+      if (flags.has("--outline") && flags.has("--section")) throw new Error("Use --outline or --section, not both.");
       const page = await client.getPage(pageId(target));
-      const storage = page.body.storage.value;
+      let storage = page.body.storage.value;
+      if (flags.has("--outline")) return console.log(formatOutline(outline(storage)));
+      if (flags.has("--section")) {
+        const section = findSection(storage, flagValue("--section"));
+        storage = storage.slice(section.start, section.bodyEnd);
+      }
       if (flags.has("--raw")) return console.log(storage);
       const { markdown, lost } = fromStorage(storage);
       if (flags.has("--body")) {
@@ -369,6 +395,86 @@ async function main() {
       console.log(`${page.title}\nPage ${page.id} · version ${page.version.number}${url ? `\n${url}` : ""}`);
       if (lost.length) console.log(lostWarning(lost));
       console.log(`\n${markdown}`);
+      break;
+    }
+
+    case "page-section": {
+      const heading = rest.shift();
+      if (!heading?.trim()) throw new Error('Give a heading: issue-tracking page-section PAGE_ID "Heading" [FILE]');
+      const modes = ["--append", "--prepend", "--delete", "--create"].filter((name) => flags.has(name));
+      if (modes.length > 1) throw new Error(`Use only one of ${modes.join(", ")}.`);
+      if (flags.has("--after") && !flags.has("--create")) throw new Error("--after is only for --create.");
+      const mode = modes[0]?.slice(2) ?? "replace";
+      const page = await client.getPage(pageId(target));
+      const storage = page.body.storage.value;
+
+      let next;
+      let summary;
+      let before = "";
+      let after;
+      if (mode === "delete") {
+        const section = findSection(storage, heading);
+        before = storage.slice(section.start, section.bodyEnd);
+        after = "";
+        next = editSection(storage, section, "delete");
+        summary = `section “${section.path.join(" › ")}” deleted`;
+      } else {
+        const markdown = readMarkdown(rest[0]);
+        if (!markdown.trim()) throw new Error(`The text is empty.${mode === "replace" ? " To remove the section use --delete." : ""}`);
+        if (mode === "create") {
+          if (outline(storage).some((h) => h.text.toLowerCase() === heading.trim().toLowerCase())) {
+            throw new Error(`The page already has a heading "${heading.trim()}": edit it without --create.`);
+          }
+          // New section: after the whole section of --after (same level), or at the end as ##.
+          const anchor = flags.has("--after") ? findSection(storage, flagValue("--after")) : undefined;
+          const level = anchor?.level ?? 2;
+          after = toStorage(`${"#".repeat(level)} ${heading.trim()}\n\n${markdown}`);
+          const at = anchor ? anchor.bodyEnd : storage.length;
+          next = storage.slice(0, at) + after + storage.slice(at);
+          summary = `section “${heading.trim()}” created${anchor ? ` after “${anchor.text}”` : " at the end"}`;
+        } else {
+          const section = findSection(storage, heading);
+          const content = toStorage(markdown);
+          before = storage.slice(section.start, section.bodyEnd);
+          next = editSection(storage, section, mode, content);
+          after = next.slice(section.start, next.length - (storage.length - section.bodyEnd));
+          summary = `section “${section.path.join(" › ")}” ${{ replace: "replaced", append: "extended", prepend: "extended" }[mode]}`;
+        }
+      }
+      if (dryRun) {
+        if (before) preview("section now", fromStorage(before).markdown);
+        return preview("section after the change", fromStorage(after).markdown || "(removed)");
+      }
+      await client.updatePage(page, next, `issue-tracking: ${summary}`);
+      console.log(`✓ Page ${page.id}: ${summary} · version ${page.version.number + 1}`);
+      break;
+    }
+
+    case "page-replace": {
+      const [find, replacement] = rest;
+      if (!find || replacement === undefined || rest.length > 2) {
+        throw new Error('Give the text and its replacement, each in quotes: issue-tracking page-replace PAGE_ID "old" "new"');
+      }
+      const page = await client.getPage(pageId(target));
+      const storage = page.body.storage.value;
+      const section = flags.has("--section") ? findSection(storage, flagValue("--section")) : undefined;
+      const range = section && { start: section.bodyStart, end: section.bodyEnd };
+      const result = replaceText(storage, find, replacement, { all: flags.has("--all"), range });
+      const where = section ? ` in section “${section.path.join(" › ")}”` : "";
+      if (result.count === 0) {
+        const plain = fromStorage(section ? storage.slice(section.start, section.bodyEnd) : storage).markdown.replace(/[*`~[\]]/g, "");
+        const hint = plain.includes(find)
+          ? "\n  It is there, but split by formatting or a link: replace a shorter piece of plain text."
+          : "";
+        throw new Error(`“${find}” not found${where}.${hint}`);
+      }
+      const list = result.contexts.map((c) => `  ${c}`).join("\n");
+      if (!result.storage) {
+        throw new Error(`“${find}” appears ${result.count} times${where}:\n${list}\nUse --all to replace them all, --section to narrow it, or a longer text.`);
+      }
+      if (dryRun) return preview(`${result.count} replacement(s)${where}, “${find}” → “${replacement}”`, list);
+      await client.updatePage(page, result.storage, `issue-tracking: replaced “${find}”`);
+      console.log(`✓ Page ${page.id}: ${result.count} replacement(s)${where} · version ${page.version.number + 1}\n${list}`);
       break;
     }
 
