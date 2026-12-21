@@ -1,0 +1,14 @@
+{
+  "name": "model-agents",
+  "version": "0.1.0",
+  "description": "Four subagents that pin the model to the kind of work: explorer (haiku), implementer and reviewer (sonnet), architect (opus).",
+  "author": {
+    "name": "Patricia Mateos"
+  },
+  "repository": "https://github.com/pattirock/issue-tracking",
+  "keywords": [
+    "subagents",
+    "models",
+    "cost"
+  ]
+}
