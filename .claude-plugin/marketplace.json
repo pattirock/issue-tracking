@@ -16,8 +16,8 @@
     {
       "name": "model-agents",
       "source": "./plugins/model-agents",
-      "description": "Subagents that pin the model to the kind of work: explorer (haiku), implementer and reviewer (sonnet), architect (opus).",
-      "version": "0.1.0"
+      "description": "Subagents that pin the model to the kind of work: explorer (haiku), implementer (sonnet), reviewer and architect (opus).",
+      "version": "0.1.1"
     }
   ]
 }

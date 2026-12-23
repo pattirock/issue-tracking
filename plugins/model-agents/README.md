@@ -6,7 +6,7 @@ Four subagents that decide which model does which work, so the main session does
 | ------------- | ------ | --------------------------------- | ------------------------------------------------------------ |
 | `explorer`    | haiku  | Read, Grep, Glob                  | Finding and reading code, without changing anything          |
 | `implementer` | sonnet | all                               | Scoped changes: a function, a script, tests, a bug fix       |
-| `reviewer`    | sonnet | Read, Grep, Glob, Bash            | Reviewing a diff or PR; its instructions forbid writing      |
+| `reviewer`    | opus   | Read, Grep, Glob, Bash            | Reviewing a diff or PR; its instructions forbid writing      |
 | `architect`   | opus   | Read, Grep, Glob, Bash, Write, Edit | Design decisions, ADRs, changes that cross packages        |
 
 Installed from a plugin, their names carry the plugin's: `model-agents:architect`, and so on.
